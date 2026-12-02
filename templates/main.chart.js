@@ -11,7 +11,8 @@
 //   БЛОК 6  состояния: загрузка, ошибка, ежедневное обновление (STANDARD 10)
 //   БЛОК 7  тултип: один делегированный контроллер (STANDARD 09)
 // Что пишется под бизнес-задачу:
-//   БЛОК 8  RENDERERS — разметка частей из принятых строк
+//   LAYOUT  раскладка: какие области видны и из каких частей (блок 1, сразу после конфига)
+//   БЛОК 8  RENDERERS — разметка областей из принятых строк
 //   БЛОК 9  обработчики кликов → request(источник, маска)
 //
 // __CONFIG__ и __BRAND_DATA__ подставляет tools/build_board.py. ES5, без модулей.
@@ -19,6 +20,14 @@
   // ───────── БЛОК 1: конфиг и состояние ─────────
   var C = __CONFIG__;               // {main, parts:{cat:ID,…}, channel, prefix, title, help}
   var V = 1, TYPE = 'CDBUS_V1', P = C.prefix, PARTS = Object.keys(C.parts);
+  // ЗАМЕНИТЬ под задачу: раскладка не задана стандартом (DZ-05).
+  // areas — видимые области слева направо: имя области → части, чьи строки ей нужны (первая — основная).
+  // Часть может не иметь своей области (словари, деревья): её строки читают области через x.rows(часть).
+  // Пример ниже — каталог + разбор (эталон Adoption). Панель фильтров + список:
+  //   { columns: 'minmax(280px,420px) minmax(0,1fr)', areas: { filters: ['codes', 'trees'], list: ['list'] } }
+  var LAYOUT = { columns: 'minmax(300px,38fr) minmax(450px,62fr)', areas: {} };
+  if (!Object.keys(LAYOUT.areas).length) PARTS.forEach(function (p) { LAYOUT.areas[p] = [p]; });
+  var AREAS = Object.keys(LAYOUT.areas);
   var ST = window.__cdMain || (window.__cdMain = {
     session: String(Date.now()) + '-' + String(Math.random()).slice(2),
     peers: {}, accepted: {}, got: {}, flight: {}, queue: {}, pending: {}, masks: {}, tokens: {},
@@ -112,8 +121,8 @@
     shell.innerHTML = '<style data-cd-css></style>' +
       '<header class="cd-head"><h1 class="cd-title"></h1><div class="cd-filters"></div><span class="cd-sp"></span>' +
       '<button type="button" class="cd-btn" data-cd-help>Как работать</button>' + brandImage(true) + '</header>' +
-      '<div class="cd-body">' + PARTS.map(function (p) {
-        return '<section class="cd-part" data-part="' + p + '" aria-live="polite"></section>';
+      '<div class="cd-body" style="grid-template-columns:' + LAYOUT.columns + '">' + AREAS.map(function (a) {
+        return '<section class="cd-part" data-part="' + a + '" aria-live="polite"></section>';
       }).join('') + '</div>';
     host.appendChild(shell);
   }
@@ -164,7 +173,11 @@
   // Источник-часть — фильтр, который задаёт часть: уходит командой её загрузчику и влияет
   // на ОСТАЛЬНЫЕ части (самовлияние выключено областями в JSON-метаданных).
   // Маска источника каждый раз ПОЛНАЯ: applyCrossFilter заменяет прежние фильтры этого чарта.
-  function targets(src) { return src === 'main' ? PARTS.slice() : PARTS.filter(function (p) { return p !== src; }); }
+  // Кого пересчитывает фильтр источника — те же направления, что в JSON областей (генератор кладёт их в C.targets).
+  function targets(src) {
+    if (C.targets && C.targets[src]) return C.targets[src].slice();
+    return src === 'main' ? PARTS.slice() : PARTS.filter(function (p) { return p !== src; });
+  }
   function request(src, mask) { ST.queue[src] = mask || []; flush(); }
   function flush() {
     ['main'].concat(PARTS).forEach(function (src) {
@@ -194,7 +207,7 @@
   function echoed(rows) {
     var o = {}; rows.forEach(function (r) { if (r.section === P + '_request') o[r.g] = String(r.k || ''); }); return o;
   }
-  function sourcesOf(part) { return ['main'].concat(PARTS.filter(function (p) { return p !== part; })); }
+  function sourcesOf(part) { return ['main'].concat(PARTS).filter(function (s) { return targets(s).indexOf(part) >= 0; }); }
   function receive(part, rows) {
     var e = echoed(rows), f = ST.flight[part];
     ST.got[part] = true;
@@ -213,23 +226,26 @@
   }
 
   // ───────── БЛОК 6: состояния ─────────
-  function paint(part) {
-    var node = shell.querySelector('[data-part="' + part + '"]'); if (!node) return;
-    var cover = '';
-    if (ST.error[part]) {
-      cover = '<div class="cd-error"><span>' + esc(ST.error[part]) + '</span><button type="button" class="cd-btn" data-cd-retry="' + part + '">Повторить запрос</button></div>';
-    } else if (!ST.accepted[part] || ST.flight[part]) {
-      cover = brandLoading(ST.accepted[part] ? 'Пересчитываем…' : 'Загружаем данные…', '');
+  // Часть изменилась → перерисовать области, которые от неё зависят.
+  function paint(part) { AREAS.forEach(function (a) { if (LAYOUT.areas[a].indexOf(part) >= 0) paintArea(a); }); }
+  function paintArea(area) {
+    var node = shell.querySelector('[data-part="' + area + '"]'); if (!node) return;
+    var parts = LAYOUT.areas[area], cover = '', bad = null, ready = true, busy = false;
+    parts.forEach(function (p) { if (ST.error[p] && !bad) bad = p; if (!ST.accepted[p]) ready = false; if (ST.flight[p]) busy = true; });
+    if (bad) {
+      cover = '<div class="cd-error"><span>' + esc(ST.error[bad]) + '</span><button type="button" class="cd-btn" data-cd-retry="' + bad + '">Повторить запрос</button></div>';
+    } else if (!ready || busy) {
+      cover = brandLoading(ready ? 'Пересчитываем…' : 'Загружаем данные…', '');
     }
-    var body = ST.accepted[part] ? RENDERERS[part](ST.accepted[part], ctx()) : '';
+    var body = ready ? RENDERERS[area](ST.accepted[parts[0]], ctx()) : '';
     var html = body + (cover ? '<div class="cd-cover">' + cover + '</div>' : '');
     if (node.__html !== html) { node.innerHTML = html; node.__html = html; }
-    node.setAttribute('data-state', ST.error[part] ? 'error' : cover ? 'loading' : 'ready');
+    node.setAttribute('data-state', bad ? 'error' : cover ? 'loading' : 'ready');
     // Устаревшие числа под покрытием недоступны ни мыши, ни клавиатуре, ни скринридеру.
     if (cover) node.setAttribute('inert', ''); else node.removeAttribute('inert');
     if (cover) { var c = node.querySelector('.cd-cover'); if (c) c.removeAttribute('inert'); }
   }
-  function paintAll() { PARTS.forEach(paint); }
+  function paintAll() { AREAS.forEach(paintArea); }
   // Данные перезаливаются (manifest = loading) или части из разных загрузок.
   // Не смешиваем старые и новые цифры: экран обновления и повторный запрос по расписанию.
   var RETRY = [4000, 15000, 30000, 60000];
@@ -276,10 +292,11 @@
   }
 
   // ───────── БЛОК 8: RENDERERS — ПИШЕТСЯ ПОД БИЗНЕС-ЗАДАЧУ ─────────
+  // Ключ — имя ОБЛАСТИ из LAYOUT.areas. rows — строки её первой части; другие части — x.rows(часть).
   // Каждая часть получает строки своего датасета (контракт section,g,k,parent,n) и
   // возвращает строку разметки. Не трогает DOM, не шлёт фильтры: только рисует.
   function nf(n) { return String(Math.round(+n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
-  function ctx() { return { ui: ST.ui, nf: nf, esc: esc, tip: tip }; }
+  function ctx() { return { ui: ST.ui, nf: nf, esc: esc, tip: tip, rows: function (p) { return ST.accepted[p] || []; } }; }
   var RENDERERS = {
     // ЗАМЕНИТЬ: пример каталога — строки section='row' (g=id, k=название, n=значение).
     cat: function (rows, x) {
@@ -294,7 +311,7 @@
         }).join('') + '</tbody></table></div>';
     }
   };
-  PARTS.forEach(function (p) {
+  AREAS.forEach(function (p) {
     // ЗАМЕНИТЬ: пример панели — карточки KPI из строк section='kpi' (k=подпись, n=значение).
     if (!RENDERERS[p]) RENDERERS[p] = function (rows, x) {
       return '<div class="cd-part-h">Показатели</div><div class="cd-part-b"><div class="cd-kpis">' +

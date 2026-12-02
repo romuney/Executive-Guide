@@ -13,3 +13,7 @@ node tools/test_board_css.cjs "$OUT"
 python3 tools/build_board.py examples/shell-only.example.json --out build/shell --shell-only >/dev/null
 node tools/test_board_css.cjs build/shell
 node recipes/hierarchical-filter/test.cjs
+python3 tools/build_board.py examples/tab-board.example.json --out build/tab >/dev/null
+for f in build/tab/*.js; do node --check "$f"; done
+node tools/test_board_css.cjs build/tab
+python3 tools/check_scopes.py build/example build/tab

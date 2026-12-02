@@ -1,0 +1,15 @@
+{
+  "prefix": "dl",
+  "title": "Пример: фильтры слева, список по центру",
+  "main": 910001,
+  "parts": { "list": 910002, "codes": 910003, "trees": 910004 },
+  "channel": "example-tab-910001",
+  "columns": {
+    "list": ["emp_f", "org_f", "sort_f", "lim_f"],
+    "codes": [],
+    "trees": []
+  },
+  "root": "TAB-exampleTab1",
+  "other_charts": [910099],
+  "targets": { "main": ["list"], "list": [], "codes": [], "trees": [] }
+}

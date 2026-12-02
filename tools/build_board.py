@@ -53,6 +53,18 @@ def load_config(path, shell_only=False):
             raise SystemExit(f'columns: нет списка колонок фильтров для части {part!r}')
     if not cfg['channel'].strip():
         raise SystemExit('channel не может быть пустым')
+    root = cfg.get('root', 'ROOT_ID')
+    if root != 'ROOT_ID' and not re.fullmatch(r'TAB-[A-Za-z0-9_-]{4,40}', root):
+        raise SystemExit('root: ROOT_ID (весь борд) или ID вкладки вида TAB-xxxxxxxx (STANDARD 12, BJ-03)')
+    oth = cfg.get('other_charts', [])
+    if any(not isinstance(i, int) or i <= 0 or i in ids for i in oth) or len(set(oth)) != len(oth):
+        raise SystemExit('other_charts: ID прочих чартов области — положительные целые, без повторов и без наших чартов')
+    names = {'main', *cfg['parts']}
+    for src, tg in cfg.get('targets', {}).items():
+        if src not in names or not isinstance(tg, list) or any(t not in names for t in tg):
+            raise SystemExit(f'targets[{src!r}]: источник и получатели — main или имена частей {sorted(names)}')
+        if 'main' in tg:
+            raise SystemExit(f'targets[{src!r}]: основной чарт не получает фильтров (DS-07): его данные — шапка и версия')
     return cfg
 
 
@@ -61,7 +73,8 @@ def brand_data_url():
 
 
 def main_js(cfg):
-    conf = {'main': cfg['main'], 'parts': cfg['parts'], 'channel': cfg['channel'], 'prefix': cfg['prefix'], 'title': cfg['title']}
+    conf = {'main': cfg['main'], 'parts': cfg['parts'], 'channel': cfg['channel'], 'prefix': cfg['prefix'], 'title': cfg['title'],
+            'targets': {**default_targets(cfg), **cfg.get('targets', {})}}
     text = (TPL / 'main.chart.js').read_text(encoding='utf-8')
     return text.replace('__CONFIG__', json.dumps(conf, ensure_ascii=False)).replace('__BRAND_DATA__', json.dumps(brand_data_url()))
 
@@ -73,17 +86,32 @@ def loader_js(cfg, part):
     return (TPL / 'loader.chart.js').read_text(encoding='utf-8').replace('__CONFIG__', json.dumps(conf, ensure_ascii=False))
 
 
+def default_targets(cfg):
+    """Кто кого пересчитывает по умолчанию (STANDARD 12, BJ-04): основной → все части, часть X → остальные части."""
+    names = list(cfg['parts'])
+    t = {'main': names}
+    for part in names:
+        t[part] = [n for n in names if n != part]
+    return t
+
+
 def scopes_json(cfg):
-    main, parts = cfg['main'], cfg['parts']
-    conf = {str(main): {'id': main, 'crossFilters': {'scope': {'rootPath': ['ROOT_ID'], 'excluded': [main]},
-                                                      'chartsInScope': list(parts.values())}}}
-    for part, cid in parts.items():
-        others = [v for k, v in parts.items() if k != part]
-        conf[str(cid)] = {'id': cid, 'crossFilters': {'scope': {'rootPath': ['ROOT_ID'], 'excluded': [main, cid]},
-                                                       'chartsInScope': others}}
+    """Области кросс-фильтров. Для каждого чарта: chartsInScope — кого он пересчитывает,
+    excluded — все остальные чарты области (и он сам, если не фильтрует себя). Proteus по умолчанию
+    исключает чарт из его собственного фильтра; самофильтрация — только явным targets (BJ-05)."""
+    ids = {'main': cfg['main'], **cfg['parts']}
+    root = cfg.get('root', 'ROOT_ID')
+    others = list(cfg.get('other_charts', []))
+    everyone = list(ids.values()) + others
+    targets = {**default_targets(cfg), **cfg.get('targets', {})}
+    conf = {}
+    for name, cid in ids.items():
+        ins = [ids[t] for t in targets.get(name, [])]
+        conf[str(cid)] = {'id': cid, 'crossFilters': {'scope': {'rootPath': [root], 'excluded': [i for i in everyone if i not in ins]},
+                                                       'chartsInScope': ins}}
     meta = {'cross_filters_enabled': True, 'chart_configuration': conf,
             'global_chart_configuration': {'scope': {'rootPath': ['ROOT_ID'], 'excluded': []},
-                                           'chartsInScope': [main] + list(parts.values())},
+                                           'chartsInScope': list(ids.values())},
             'show_native_filters': False, 'native_filter_configuration': []}
     return json.dumps(meta, ensure_ascii=False, indent=2) + '\n'
 
