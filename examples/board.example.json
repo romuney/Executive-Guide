@@ -1,0 +1,11 @@
+{
+  "prefix": "rpt",
+  "title": "Пример отчёта",
+  "main": 900001,
+  "parts": { "cat": 900002, "one": 900003 },
+  "channel": "example-report-900001",
+  "columns": {
+    "cat": ["sel_f"],
+    "one": ["people_f"]
+  }
+}

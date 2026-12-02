@@ -1,0 +1,65 @@
+# Нода Helicopter отчёта «<название>» по стандарту (STANDARD 02).
+# Импорт: Helicopter → новая нода → импорт YAML. Запуск — ТОЛЬКО целиком сверху вниз, без параллельных запусков.
+# Порядок параграфов фиксирован: инструкция → ожидание источника → номер загрузки → расчёт → выгрузка.
+title: <Название отчёта> — витрины
+paragraphs:
+- title: Как запускать эту ноду
+  shebang: md
+  code: Запускать весь ноут сверху вниз; одновременные запуски запрещены. GP-таблицы <prefix>_* создаются в рабочей
+    схеме ноды; общие источники только читаются. При ошибке исправить причину и перезапустить ВЕСЬ ноут — отдельно
+    выгрузку или публикацию ready не запускать. Старый manifest не подтверждает успех нового запуска.
+  isEnabled: true
+
+- title: Дождаться обновления источника
+  shebang: python_condition
+  code: |-
+    import tactuality
+    # Все внешние источники, от свежести которых зависит отчёт.
+    tactuality.tables_wait(['<source_schema>.<source_table>'], gp_service='<service>')
+  isEnabled: true
+
+- title: Создать номер загрузки и статусы публикации
+  shebang: gp
+  code: |
+    -- Только рабочая схема ноды: DROP не должен найти одноимённую таблицу в общей схеме.
+    SELECT set_config('search_path', CASE
+        WHEN current_schema() IS NOT NULL
+         AND current_schema() NOT IN ('<shared_schema>', 'pg_catalog', 'information_schema')
+         AND current_schema() NOT LIKE 'pg_temp_%'
+        THEN quote_ident(current_schema()) ELSE '' END, false);
+    DROP TABLE IF EXISTS <prefix>_run;
+    CREATE TABLE <prefix>_run AS SELECT md5(current_timestamp::text || random()::text)::text AS run_id DISTRIBUTED RANDOMLY;
+    DROP TABLE IF EXISTS <prefix>_loading;
+    CREATE TABLE <prefix>_loading AS SELECT run_id, 'loading'::text AS state FROM <prefix>_run DISTRIBUTED RANDOMLY;
+    DROP TABLE IF EXISTS <prefix>_ready;
+    CREATE TABLE <prefix>_ready AS SELECT run_id, 'ready'::text AS state FROM <prefix>_run DISTRIBUTED RANDOMLY;
+  isEnabled: true
+
+# ── Бизнес-расчёт: по параграфу на витрину, название — действием («Собрать …», «Посчитать …»). ──
+- title: Собрать <витрина>
+  shebang: gp
+  code: |
+    DROP TABLE IF EXISTS <prefix>_dash_day;
+    CREATE TABLE <prefix>_dash_day AS
+    SELECT t.*, (SELECT run_id FROM <prefix>_run) AS _<prefix>_run   -- штамп загрузки в КАЖДОЙ выгружаемой витрине
+    FROM (
+      SELECT dashboard_id, 'd'::text AS grain, max(name) AS name, count(*) AS views
+      FROM <source_schema>.<source_table>
+      WHERE event_dt >= current_date - interval '30 days' AND event_dt < current_date
+      GROUP BY dashboard_id
+    ) t
+    DISTRIBUTED BY (dashboard_id);
+  isEnabled: true
+
+- title: Выгрузить витрины в ClickHouse и подтвердить готовность
+  shebang: python_condition
+  code: |
+    import proteus_py.database.clickhouse as ppy
+    # 1) loading — ДО первой таблицы данных: если не записалось, дальше ничего не выгружается.
+    ppy.gp_to_click('<prefix>_loading', '<ch_schema>.<prefix>_manifest', order_by_columns='(run_id)')
+    # 2) витрины; order_by — по тому, чем датасет фильтрует (обычно id объекта первым).
+    ppy.gp_to_click('<prefix>_dash_day', '<ch_schema>.<prefix>_dash_day', order_by_columns='(grain, dashboard_id)')
+    # 3) ready — ПОСЛЕДНИМ. Исключения не перехватывать: ошибка обязана остановить ноду.
+    ppy.gp_to_click('<prefix>_ready', '<ch_schema>.<prefix>_manifest', order_by_columns='(run_id)')
+    print('<prefix>: all tables uploaded; generation published ready')
+  isEnabled: true
