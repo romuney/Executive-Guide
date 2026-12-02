@@ -2,7 +2,7 @@
 
 Шаблоны: [`templates/main.chart.js`](../templates/main.chart.js) (блоки 3–6),
 [`templates/loader.chart.js`](../templates/loader.chart.js). Сборка: [`tools/build_board.py`](../tools/build_board.py).
-Проверка: `node tools/test_bus.cjs build/example` — 15 сценариев в Chromium на модели песочницы Proteus.
+Проверка: `node tools/test_bus.cjs build/example` — 17 проверок в Chromium на модели песочницы Proteus.
 Тест привязан к примеру (части `cat`/`one`, их фикстуры); для своего отчёта скопируй его и замени фикстуры (QA-02).
 
 ## Как это работает

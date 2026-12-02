@@ -15,6 +15,7 @@ if (!idm) throw new Error('В 9. CSS нет строки «Основной ча
 const MAIN = +idm[1];
 const LOADERS = idm[2].split(',').map((x) => x.trim()).filter(Boolean).map(Number);
 const L0 = LOADERS[0];
+const TABS = +((/--cd-tabs-height:(\d+)px/.exec(css) || [0, 0])[1]);   // полоса вкладок над отчётом (tabs_height)
 const md = fs.readFileSync(path.join(dir, files.find((f) => /^14\. /.test(f))), 'utf8');
 const links = md.trim().split('\n').map((l) => {
   const m = /^\[([^\]]+)\]\((#\S+)(?: "([^"]+)")?\)$/.exec(l);
@@ -54,7 +55,7 @@ function check(name, ok, detail) { console.log((ok ? 'PASS ' : 'FAIL ') + name +
   const mainBox = await box('.dashboard-chart-id-' + MAIN + '');
 
   check('основной чарт во всю ширину (поля 24 px)', Math.abs(mainBox.width - (1440 - 48)) <= 1, mainBox.width);
-  check('высота по окну: 900 − 48 меню − 34 поля = 818 (шапка скрыта)', Math.abs(mainBox.height - 818) <= 1, mainBox.height);
+  check(`высота по окну: 900 − 48 меню − ${TABS} вкладки − 34 поля = ${818 - TABS} (шапка скрыта)`, Math.abs(mainBox.height - (818 - TABS)) <= 1, mainBox.height);
   check('шапки чартов скрыты', (await style('.dashboard-chart-id-' + MAIN + ' .chart-header', 'display')) === 'none', 'видна');
   if (L0) {
     const LS = '.dashboard-chart-id-' + L0;
@@ -75,7 +76,7 @@ function check(name, ok, detail) { console.log((ok ? 'PASS ' : 'FAIL ') + name +
   await p.mouse.click(opener.x + 56, opener.y + 4);
   await p.waitForTimeout(50);
   const opened = await box('.dashboard-chart-id-' + MAIN + '');
-  check('клик: шапка в потоке, отчёт ниже и короче на 65 px', (await style('.dashboard-header-container', 'position')) === 'relative' && Math.abs(opened.height - 753) <= 1, opened.height);
+  check('клик: шапка в потоке, отчёт ниже и короче на 65 px', (await style('.dashboard-header-container', 'position')) === 'relative' && Math.abs(opened.height - (753 - TABS)) <= 1, opened.height);
   const closer = await p.locator('a[href^="#cd-header-closed"]').evaluate((n) => getComputedStyle(n, '::after').content);
   check('в открытой шапке есть «Свернуть ↑»', /Свернуть/.test(closer), closer);
   if (shot) await p.screenshot({ path: shot });

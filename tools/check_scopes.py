@@ -23,7 +23,11 @@ for d in sys.argv[1:]:
     f = next(Path(d).glob('10. JSON*.json'))
     meta = json.loads(f.read_text(encoding='utf-8'))
     conf = meta['chart_configuration']
-    check(f'{d}: native filters выключены', meta.get('show_native_filters') is False and meta.get('native_filter_configuration') == [])
+    if 'global_chart_configuration' in meta:   # свой борд: фрагмент выключает native filters
+        check(f'{d}: native filters выключены', meta.get('show_native_filters') is False and meta.get('native_filter_configuration') == [])
+    else:                                      # общий борд: глобальное и native filters не трогаем (BJ-06, BJ-07)
+        check(f'{d}: общий борд — во фрагменте только cross_filters_enabled и chart_configuration',
+              set(meta) == {'cross_filters_enabled', 'chart_configuration'}, sorted(meta))
     check(f'{d}: кросс-фильтры включены', meta.get('cross_filters_enabled') is True)
     roots = {tuple(c['crossFilters']['scope']['rootPath']) for c in conf.values()}
     check(f'{d}: у всех чартов одна область {roots}', len(roots) == 1, roots)

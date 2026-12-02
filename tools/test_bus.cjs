@@ -136,6 +136,20 @@ function check(name, ok, detail) {
   await waitReady();
   check('данные готовы: «Проверить сейчас» снял экран, части нарисованы', (await kpi()) === '1\u2009000', await kpi());
 
+  // Одна часть уже свежая, другая ещё грузится: экран не снимается, пока не готовы все.
+  // Порядок важен: сначала «грузится», потом — готовая часть, позже повторных ASK (600 / 2500 мс): она не должна снять экран.
+  await page.setContent(harness({ parentState: { one: 'loading' }, lat: { main: 30, cat: 3000, one: 20 } }));
+  await page.waitForFunction(() => window.frames.length === 3);
+  await main().waitForFunction(() => /ежедневное обновление/.test((document.querySelector('.cd-update') || {}).textContent || ''), null, { timeout: 8000 });
+  await main().waitForSelector('[data-part=cat][data-state=ready]', { timeout: 8000 });
+  await page.waitForTimeout(150);
+  check('одна часть готова, другая грузится: экран обновления держится',
+    (await main().locator('.cd-update').count()) === 1 && (await main().locator('[data-part=one] .cd-kpi-v').count()) === 0, 'экран снят раньше времени');
+  await page.evaluate(() => { window.H.parentState = {}; });
+  await main().locator('[data-cd-probe]').click();
+  await main().waitForFunction(() => !document.querySelector('.cd-update'), null, { timeout: 5000 });
+  check('обе части готовы: экран снят', (await main().locator('.cd-update').count()) === 0, 'экран остался');
+
   // Тултип: один узел в body, у курсора.
   await main().locator('tr[data-cd-sel="5"]').hover();
   await page.waitForTimeout(100);

@@ -53,6 +53,9 @@ def load_config(path, shell_only=False):
             raise SystemExit(f'columns: нет списка колонок фильтров для части {part!r}')
     if not cfg['channel'].strip():
         raise SystemExit('channel не может быть пустым')
+    th = cfg.get('tabs_height', 0)
+    if not isinstance(th, int) or not 0 <= th <= 200:
+        raise SystemExit('tabs_height: высота полосы вкладок над отчётом в px, 0–200 (замер — STANDARD 12, BJ-03)')
     root = cfg.get('root', 'ROOT_ID')
     if root != 'ROOT_ID' and not re.fullmatch(r'TAB-[A-Za-z0-9_-]{4,40}', root):
         raise SystemExit('root: ROOT_ID (весь борд) или ID вкладки вида TAB-xxxxxxxx (STANDARD 12, BJ-03)')
@@ -86,6 +89,13 @@ def loader_js(cfg, part):
     return (TPL / 'loader.chart.js').read_text(encoding='utf-8').replace('__CONFIG__', json.dumps(conf, ensure_ascii=False))
 
 
+def shared(cfg):
+    """Борд общий: отчёт живёт на вкладке или рядом с чужими чартами (STANDARD 12, BJ-03).
+    Тогда файлы поставки трогают только своё: JSON — свои записи chart_configuration,
+    CSS — свой блок между метками."""
+    return cfg.get('root', 'ROOT_ID') != 'ROOT_ID' or bool(cfg.get('other_charts'))
+
+
 def default_targets(cfg):
     """Кто кого пересчитывает по умолчанию (STANDARD 12, BJ-04): основной → все части, часть X → остальные части."""
     names = list(cfg['parts'])
@@ -109,10 +119,15 @@ def scopes_json(cfg):
         ins = [ids[t] for t in targets.get(name, [])]
         conf[str(cid)] = {'id': cid, 'crossFilters': {'scope': {'rootPath': [root], 'excluded': [i for i in everyone if i not in ins]},
                                                        'chartsInScope': ins}}
-    meta = {'cross_filters_enabled': True, 'chart_configuration': conf,
-            'global_chart_configuration': {'scope': {'rootPath': ['ROOT_ID'], 'excluded': []},
-                                           'chartsInScope': list(ids.values())},
-            'show_native_filters': False, 'native_filter_configuration': []}
+    if shared(cfg):
+        # Общий борд: глобальная настройка и native filters принадлежат всем вкладкам — их не трогаем.
+        # chart_configuration здесь — только наши записи: их ДОБАВЛЯЮТ/ЗАМЕНЯЮТ по ключам (BJ-07).
+        meta = {'cross_filters_enabled': True, 'chart_configuration': conf}
+    else:
+        meta = {'cross_filters_enabled': True, 'chart_configuration': conf,
+                'global_chart_configuration': {'scope': {'rootPath': ['ROOT_ID'], 'excluded': []},
+                                               'chartsInScope': list(ids.values())},
+                'show_native_filters': False, 'native_filter_configuration': []}
     return json.dumps(meta, ensure_ascii=False, indent=2) + '\n'
 
 
@@ -176,7 +191,11 @@ def board_css(cfg):
     helperrow = (f'.dragdroppable-row:not(.dashboard--editing *):has(.dashboard-component-chart-holder:is({helpers}))'
                  f':not(:has(.dashboard-component-chart-holder:not(:is({helpers}))))')
     brand = brand_data_url()
-    css = f'''/* CSS борда «{cfg["title"]}» — собран tools/build_board.py, вставлять ЦЕЛИКОМ, не дописывать к старому.
+    tabs = int(cfg.get('tabs_height', 0))
+    where = ('ОБЩИЙ БОРД: заменить ТОЛЬКО блок между метками «cd:' + cfg['prefix'] + '» (если его ещё нет — дописать в конец);\n'
+             '   чужие правила не трогать.' if shared(cfg) else 'вставлять ЦЕЛИКОМ вместо всего CSS борда, не дописывать к старому.')
+    css = f'''/* ==== cd:{cfg["prefix"]} begin ==== */
+/* CSS борда «{cfg["title"]}» — собран tools/build_board.py; {where}
    Основной чарт {main}; загрузчики {", ".join(str(i) for i in cfg["parts"].values())}.
    Просмотр: отчёт во всю ширину и высоту окна, шапки чартов и native filters скрыты,
    загрузчики живут в ряду высотой 2 px, CROSS DATA на холодном старте, штатная шапка — шторкой.
@@ -187,11 +206,11 @@ def board_css(cfg):
 /* Superset при закрытой панели native filters даёт предку шапки margin-left:-32px. */
 {board} .dragdroppable:has(.dashboard-header-container){{margin-left:0!important}}
 {board} .dashboard-content:has({mh}){{margin-left:0!important}}
-{grid}{{--cd-nav-height:{NAV_H}px;--cd-board-header-height:{HEADER_H}px;margin:16px 24px!important;padding:0!important}}
+{grid}{{--cd-nav-height:{NAV_H}px;--cd-board-header-height:{HEADER_H}px;--cd-tabs-height:{tabs}px;margin:16px 24px!important;padding:0!important}}
 body:not(:has(.dashboard-header-container)) {grid}{{--cd-board-header-height:0px}}
 {mainrow}{{margin:0!important;padding:0!important}}
-/* Высота = окно − меню − шапка − поля (16+16) − ряд загрузчиков (2). */
-.resizable-container:not(.dashboard--editing *):has({mh}):not(:has(.resizable-container {mh})){{height:max(320px,calc(100vh - var(--cd-nav-height,{NAV_H}px) - var(--cd-board-header-height,{HEADER_H}px) - 34px))!important;height:max(320px,calc(100dvh - var(--cd-nav-height,{NAV_H}px) - var(--cd-board-header-height,{HEADER_H}px) - 34px))!important;width:100%!important;min-height:0!important}}
+/* Высота = окно − меню − шапка − полоса вкладок (tabs_height) − поля (16+16) − ряд загрузчиков (2). */
+.resizable-container:not(.dashboard--editing *):has({mh}):not(:has(.resizable-container {mh})){{height:max(320px,calc(100vh - var(--cd-nav-height,{NAV_H}px) - var(--cd-board-header-height,{HEADER_H}px) - var(--cd-tabs-height,0px) - 34px))!important;height:max(320px,calc(100dvh - var(--cd-nav-height,{NAV_H}px) - var(--cd-board-header-height,{HEADER_H}px) - var(--cd-tabs-height,0px) - 34px))!important;width:100%!important;min-height:0!important}}
 {mh}{{padding:0!important;border:0!important;box-shadow:none!important;background:transparent!important;overflow:hidden!important;display:flex!important;flex-direction:column!important;height:100%!important;min-height:0!important}}
 .dashboard-component-chart-holder:not(.dashboard--editing *):is(.dashboard-chart-id-{main},{helpers}) :is(.chart-header,[data-test="slice-header"],.header-title,.header-controls){{display:none!important}}
 .dashboard-chart-id-{main} :is(.chart-slice,.dashboard-chart,.chart-container,.slice_container,.slice_container>div,.react_sanbbox){{display:flex!important;flex-direction:column!important;flex:1 1 auto!important;height:100%!important;min-height:0!important;padding:0!important}}
@@ -215,7 +234,7 @@ body:not(:has(.dashboard-header-container)) {grid}{{--cd-board-header-height:0px
 {helperrow},{helperrow}>.with-popover-menu>.grid-row{{height:2px!important;min-height:0!important;max-height:2px!important;margin:0!important;padding:0!important;gap:0!important;overflow:hidden!important}}
 .dashboard-component-chart-holder:not(.dashboard--editing *):is({helpers}) iframe{{display:block!important;visibility:visible!important;width:2px!important;height:2px!important;min-width:2px!important;min-height:2px!important}}
 '''
-    return css + header_css(cfg)
+    return css + header_css(cfg) + f'/* ==== cd:{cfg["prefix"]} end ==== */\n'
 
 
 def outputs(cfg, shell_only=False):

@@ -31,7 +31,7 @@
   var ST = window.__cdMain || (window.__cdMain = {
     session: String(Date.now()) + '-' + String(Math.random()).slice(2),
     peers: {}, accepted: {}, got: {}, flight: {}, queue: {}, pending: {}, masks: {}, tokens: {},
-    seq: 0, known: {}, error: {}, ui: {}
+    seq: 0, known: {}, error: {}, stale: {}, ui: {}
   });
   ST.apply = typeof applyCrossFilter === 'function' ? applyCrossFilter : null;
   var headRows = typeof data !== 'undefined' && Array.isArray(data) ? data : [];
@@ -218,8 +218,10 @@
     var g = version(rows);
     if (current) {
       // Нет версии — витрины перезаливаются; версия есть, но не как у шапки — шапку обновит только перезагрузка страницы.
-      if (!g || g !== ST.generation) { updateWindow(g ? 'refresh' : 'loading'); }
-      else { ST.accepted[part] = rows; delete ST.error[part]; if (ST.update) updateWindow(null); }
+      // Часть, которую не пересчитывает ни один фильтр основного чарта, опросом не перезапросить — только перезагрузкой.
+      if (!g || g !== ST.generation) ST.stale[part] = g || !reachable(part) ? 'refresh' : 'loading';
+      else { ST.accepted[part] = rows; delete ST.error[part]; delete ST.stale[part]; }
+      staleWindow();
       paint(part);
     }
     flush();
@@ -265,6 +267,13 @@
         RETRY[Math.min(ST.update.tries, RETRY.length - 1)]);
     }
   }
+  // Экран обновления держится, пока шапка без версии или есть хоть одна часть не той версии.
+  function staleWindow() {
+    var ph = ST.generation ? null : 'loading';
+    PARTS.forEach(function (p) { if (ST.stale[p] === 'refresh') ph = 'refresh'; else if (ST.stale[p] && !ph) ph = 'loading'; });
+    updateWindow(ph);
+  }
+  function reachable(part) { return targets('main').indexOf(part) >= 0; }
   function probe() { request('main', (ST.masks.main || []).slice()); }
 
   // ───────── БЛОК 7: тултип ─────────
@@ -369,8 +378,7 @@
 
   // Старт: шапка из своего датасета, части — по мере ответов загрузчиков.
   shell.querySelector('.cd-filters').innerHTML = headHtml();
-  if (!ST.generation) updateWindow('loading');
-  else if (ST.update && ST.update.phase === 'loading') updateWindow(null);
+  staleWindow();
   paintAll();
   broadcastAsk();
   ST.timers = [setTimeout(broadcastAsk, 600), setTimeout(broadcastAsk, 2500)];

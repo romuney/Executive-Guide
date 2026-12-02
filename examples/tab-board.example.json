@@ -11,5 +11,6 @@
   },
   "root": "TAB-exampleTab1",
   "other_charts": [910099],
+  "tabs_height": 56,
   "targets": { "main": ["list"], "list": [], "codes": [], "trees": [] }
 }
