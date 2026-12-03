@@ -10,6 +10,8 @@ bash tools/check_all.sh                                  # гайд цел: пр
 python3 tools/build_board.py <конфиг>.json --out delivery/<отчёт>
 python3 tools/build_board.py <конфиг>.json --out delivery/<отчёт> --check   # файлы не правились руками
 node tools/test_board_css.cjs delivery/<отчёт>           # CSS борда с ID твоего отчёта
+node tools/test_targets.cjs delivery/<отчёт>             # карта targets, самофильтр, таймауты, ERROR — на твоём конфиге
+node tools/test_board_check.cjs delivery/<отчёт>         # сниппет проверки борда находит поломки
 node delivery/<отчёт>/test_bus.cjs delivery/<отчёт>      # копия tools/test_bus.cjs с твоими фикстурами
 ```
 
@@ -75,3 +77,4 @@ node delivery/<отчёт>/test_bus.cjs delivery/<отчёт>      # копия 
 4. Смена периода → пересчитывается всё; числа анимируются один раз.
 5. Ширина окна 1280 и 2560: ничего не налезает, графики не растянуты.
 6. Режим редактирования: все чарты видны, ничего не скрыто.
+7. Файл 15 в Console на борде — «итог: борд настроен как в поставке»; блок прислать агенту.

@@ -17,3 +17,7 @@ python3 tools/build_board.py examples/tab-board.example.json --out build/tab >/d
 for f in build/tab/*.js; do node --check "$f"; done
 node tools/test_board_css.cjs build/tab
 python3 tools/check_scopes.py build/example build/tab
+node tools/test_targets.cjs build/example
+node tools/test_targets.cjs build/tab
+node tools/test_board_check.cjs build/example
+node tools/test_board_check.cjs build/tab

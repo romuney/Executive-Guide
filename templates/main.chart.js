@@ -31,7 +31,7 @@
   var ST = window.__cdMain || (window.__cdMain = {
     session: String(Date.now()) + '-' + String(Math.random()).slice(2),
     peers: {}, accepted: {}, got: {}, flight: {}, queue: {}, pending: {}, masks: {}, tokens: {},
-    seq: 0, known: {}, error: {}, stale: {}, ui: {}
+    seq: 0, known: {}, error: {}, stale: {}, retry: {}, ui: {}
   });
   ST.apply = typeof applyCrossFilter === 'function' ? applyCrossFilter : null;
   var headRows = typeof data !== 'undefined' && Array.isArray(data) ? data : [];
@@ -72,6 +72,7 @@
     '.cd-seg button[aria-pressed=true]{background:var(--card);color:var(--ink);font-weight:700}',
     '.cd-body{display:grid;grid-template-columns:minmax(300px,38fr) minmax(450px,62fr);gap:12px;flex:1 1 auto;min-height:0}',
     '.cd-part{position:relative;min-width:0;min-height:240px;border-radius:var(--r-card);background:var(--card);overflow:auto;container-type:inline-size}',
+    '.cd-stale{display:contents}',
     '.cd-part-h{padding:14px 16px 0;font-size:var(--fs-title);font-weight:700}',
     '.cd-part-s{display:block;margin-top:2px;font-size:var(--fs-note);font-weight:400;color:var(--muted)}',
     '.cd-part-b{padding:14px 16px}',
@@ -164,7 +165,8 @@
     if (d.session !== ST.session) return;
     if (d.kind === 'ROWS') { ST.peers[part] = ev.source; ST.known[part] = { instance: d.instance, serial: d.serial }; receive(part, d.rows || []); return; }
     if (d.kind === 'ACK' && ST.pending[part] && d.seq >= ST.pending[part].seq) { delete ST.pending[part]; return; }
-    if (d.kind === 'ERROR') { ST.error[part] = d.message || 'Не удалось отправить запрос.'; delete ST.flight[part]; paint(part); }
+    // ERROR — загрузчик-источник не смог выполнить команду: ждавшие её части получают ошибку и «Повторить».
+    if (d.kind === 'ERROR') { delete ST.pending[part]; fail(part, ST.tokens[part], d.message || 'Не удалось отправить запрос.'); }
   };
   window.addEventListener('message', ST.on);
 
@@ -179,6 +181,22 @@
     return src === 'main' ? PARTS.slice() : PARTS.filter(function (p) { return p !== src; });
   }
   function request(src, mask) { ST.queue[src] = mask || []; flush(); }
+  // SE-06: ни вечной линии загрузки, ни вечной очереди. Нет ACK на команду — загрузчик не получил её;
+  // нет ответа данных — запрос потерялся или SQL упал молча. Части получают ошибку с «Повторить запрос».
+  var TO = C.timeouts || { ack: 15000, rows: 90000 };
+  function fail(src, token, text) {
+    targets(src).forEach(function (p) {
+      if (!ST.flight[p] || ST.flight[p].token !== token) return;
+      delete ST.flight[p]; ST.error[p] = text; ST.retry[p] = src; paint(p);
+    });
+    flush();
+  }
+  function watch(src, token, seq) {
+    if (seq) setTimeout(function () {
+      if (ST.pending[src] && ST.pending[src].seq === seq) { delete ST.pending[src]; fail(src, token, 'Не удалось передать запрос. Повтори.'); }
+    }, TO.ack);
+    setTimeout(function () { fail(src, token, 'Не дождались данных. Повтори запрос.'); }, TO.rows);
+  }
   function flush() {
     ['main'].concat(PARTS).forEach(function (src) {
       if (!ST.queue[src]) return;
@@ -190,10 +208,10 @@
       ST.masks[src] = mask; ST.tokens[src] = token;
       targets(src).forEach(function (p) { ST.flight[p] = { src: src, token: token, at: Date.now() }; delete ST.error[p]; paint(p); });
       if (src === 'main') {
-        if (ST.apply) ST.apply(mask);
+        if (ST.apply) { ST.apply(mask); watch(src, token, 0); }
         else targets(src).forEach(function (p) { ST.error[p] = 'Открой отчёт на дашборде: фильтры недоступны.'; delete ST.flight[p]; paint(p); });
       } else {
-        ST.pending[src] = { seq: ST.seq, mask: mask }; send(src, 'COMMAND', ST.pending[src]);
+        ST.pending[src] = { seq: ST.seq, mask: mask }; send(src, 'COMMAND', ST.pending[src]); watch(src, token, ST.seq);
       }
     });
   }
@@ -240,12 +258,12 @@
       cover = brandLoading(ready ? 'Пересчитываем…' : 'Загружаем данные…', '');
     }
     var body = ready ? RENDERERS[area](ST.accepted[parts[0]], ctx()) : '';
-    var html = body + (cover ? '<div class="cd-cover">' + cover + '</div>' : '');
+    // Устаревшие числа под покрытием недоступны ни мыши, ни клавиатуре, ни скринридеру (SE-02).
+    // inert — только на обёртке старых чисел: inert предка выключил бы и кнопку «Повторить запрос» в покрытии.
+    var html = '<div class="cd-stale"' + (cover ? ' inert' : '') + '>' + body + '</div>' +
+      (cover ? '<div class="cd-cover">' + cover + '</div>' : '');
     if (node.__html !== html) { node.innerHTML = html; node.__html = html; }
     node.setAttribute('data-state', bad ? 'error' : cover ? 'loading' : 'ready');
-    // Устаревшие числа под покрытием недоступны ни мыши, ни клавиатуре, ни скринридеру.
-    if (cover) node.setAttribute('inert', ''); else node.removeAttribute('inert');
-    if (cover) { var c = node.querySelector('.cd-cover'); if (c) c.removeAttribute('inert'); }
   }
   function paintAll() { AREAS.forEach(paintArea); }
   // Данные перезаливаются (manifest = loading) или части из разных загрузок.
@@ -354,7 +372,8 @@
       // Выбор в каталоге уходит загрузчиком каталога → меняет остальные части, не сам каталог.
       request('cat', ST.ui.sel ? [{ column: 'sel_f', operator: 'IN', value: [ST.ui.sel] }] : []);
     } else if (t.hasAttribute('data-cd-retry')) {
-      var part = t.getAttribute('data-cd-retry'); delete ST.error[part];
+      var part = t.getAttribute('data-cd-retry'), rs = ST.retry[part]; delete ST.error[part]; delete ST.retry[part];
+      if (rs && ST.masks[rs]) { request(rs, ST.masks[rs].slice()); return; }  // повторить сам запрос (новый токен)
       PARTS.forEach(function (src) { if (ST.pending[src]) send(src, 'COMMAND', ST.pending[src]); });
       send(part, 'ASK'); paint(part);
     } else if (t.hasAttribute('data-cd-probe')) {

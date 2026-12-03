@@ -33,7 +33,9 @@
    задача (чаще — панель фильтров слева + основное по центру); стандарт задаёт инварианты (DZ-05).
 6. **Боевые объекты не трогаешь.** Доработка — параллельной версией с новым префиксом (AR-05).
 7. **Проверки обязательны:** `bash tools/check_all.sh` (гайд цел) + тесты своего отчёта
-   (`tools/test_board_css.cjs`, копия `tools/test_bus.cjs` с твоими фикстурами).
+   (`tools/test_board_css.cjs`, `tools/test_targets.cjs`, `tools/test_board_check.cjs` — на папке
+   поставки как есть; копия `tools/test_bus.cjs` с фикстурами твоих рендереров). После вставки на борд
+   пользователь запускает файл 15 в Console и присылает блок «ПРОВЕРКА БОРДА» — ты разбираешь ✗.
 8. **Репозиторий и поставка публичны:** никаких внутренних хостов, токенов, логинов, имён людей,
    боевых выгрузок. Плейсхолдеры `<schema>`, `<prefix>`, `<host>`.
 9. Ссылаешься на правило — кодом (`BS-05`, `TT-04`). Отступаешь от РЕКОМЕНДУЕТСЯ — пишешь почему.
@@ -44,7 +46,8 @@
 ```
 standard/      00–11 — правила с кодами (ЧТО делаем и ПОЧЕМУ)
 templates/     main.chart.js, loader.chart.js, dataset.template.sql, helicopter.template.yaml
-tools/         build_board.py (генератор), test_bus.cjs, test_board_css.cjs, check_all.sh
+tools/         build_board.py (генератор), test_targets.cjs, test_bus.cjs, test_board_css.cjs,
+               test_board_check.cjs, check_scopes.py, check_all.sh
 playbooks/     сценарии по шагам
 recipes/       готовые фичи (каждая — папка с README, кодом, SQL, тестом) + бэклог
 examples/      конфиги для генератора

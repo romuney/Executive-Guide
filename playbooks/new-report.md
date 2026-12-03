@@ -59,8 +59,10 @@
 python3 tools/build_board.py delivery/<отчёт>/board.json --out delivery/<отчёт>
 python3 tools/check_scopes.py delivery/<отчёт>
 node tools/test_board_css.cjs delivery/<отчёт>
+node tools/test_targets.cjs delivery/<отчёт>
+node tools/test_board_check.cjs delivery/<отчёт>
 ```
-Получишь файлы 4, 6.x, 9, 10, 14. Загрузчики (6.x) не правишь никогда.
+Получишь файлы 4, 6.x, 9, 10, 14, 15. Загрузчики (6.x) не правишь никогда.
 
 ### Шаг 5. Интерфейс в основном чарте — главы [07](../standard/07-design-system.md)–[10](../standard/10-states.md)
 
@@ -86,5 +88,6 @@ node tools/test_board_css.cjs delivery/<отчёт>
    Запуск: `node delivery/<отчёт>/test_bus.cjs delivery/<отчёт>`.
 2. Пройди [чек-лист 11](../standard/11-quality-checklist.md).
 3. Напиши `00. ВНЕДРИТЬ — что и в каком порядке.md`: код чартов (4, 6.x) → JSON-метаданные по BJ-07 →
-   CSS целиком → Markdown → «Обновить дашборд» → проверка Network по BJ-08 и чек-лист на стенде.
+   CSS целиком (или своим блоком на общем борде) → Markdown → «Обновить дашборд» → файл 15 в Console
+   и Network по BJ-08 → чек-лист на стенде. Блок «ПРОВЕРКА БОРДА» пользователь присылает агенту.
 4. Пересоздали чарт или добавили чужой на вкладку → пользователь присылает ID → шаг 4 заново.

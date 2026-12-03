@@ -11,6 +11,7 @@
     9. CSS — дашборд.css             (растяжка, скрытые шапки, ряд загрузчиков, холодный старт, шапка-шторка)
     10. JSON — области фильтров.json (фрагмент JSON-метаданных дашборда)
     14. Markdown — управление шапкой.md
+    15. DevTools — проверка борда.js  (сверка борда с поставкой через API Proteus, BJ-08)
 
 ID вручную в готовых файлах не правят: меняют конфиг и пересобирают (STANDARD 04, DL-08).
 """
@@ -131,6 +132,18 @@ def scopes_json(cfg):
     return json.dumps(meta, ensure_ascii=False, indent=2) + '\n'
 
 
+def board_check_js(cfg):
+    """Сниппет DevTools (контекст «top»): читает борд через API Proteus и сверяет с поставкой —
+    области (файл 10), раскладку, чужие чарты на вкладке, native filters, CSS-блок (BJ-08)."""
+    meta = json.loads(scopes_json(cfg))
+    names = {str(cfg['main']): 'основной'}
+    names.update({str(i): f'загрузчик {p}' for p, i in cfg['parts'].items()})
+    conf = {'expect': meta['chart_configuration'], 'names': names, 'shared': shared(cfg),
+            'others': list(cfg.get('other_charts', [])), 'root': cfg.get('root', 'ROOT_ID'),
+            'prefix': cfg['prefix'], 'main': cfg['main']}
+    return (TPL / 'board-check.devtools.js').read_text(encoding='utf-8').replace('__CONFIG__', json.dumps(conf, ensure_ascii=False))
+
+
 def header_markdown(cfg):
     return (f'[Открыть шапку дашборда](#app "Открыть шапку дашборда")\n'
             f'[Закрыть шапку дашборда](#cd-header-closed-{cfg["main"]})\n')
@@ -246,6 +259,7 @@ def outputs(cfg, shell_only=False):
     out['9. CSS — дашборд.css'] = board_css(cfg)
     out['10. JSON — области фильтров.json'] = scopes_json(cfg)
     out['14. Markdown — управление шапкой.md'] = header_markdown(cfg)
+    out['15. DevTools — проверка борда.js'] = board_check_js(cfg)
     return out
 
 
